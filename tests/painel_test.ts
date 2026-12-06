@@ -445,3 +445,102 @@ Deno.test("orçamento: orçamento que não existe não guarda nada", async () =>
   igual(r.status, 400);
   igual(salvos.length, 0);
 });
+
+// ------------------------------------------------------------------
+// Casos do site (antes e depois)
+// ------------------------------------------------------------------
+const CASO = "55555555-5555-4555-8555-555555555555";
+const FOTO_A = "66666666-6666-4666-8666-666666666666";
+const FOTO_B = "77777777-7777-4777-8777-777777777777";
+
+Deno.test("casos: caso_envio dá um id de caso e um link de envio por foto", async () => {
+  const { pedir, chamadas, comLogin } = await montar();
+  const r = await pedir({ acao: "caso_envio", parametros: { tamanhos: [300_000, 280_000, 310_000] } }, comLogin());
+  igual(r.status, 200);
+  const { caso_id, fotos } = r.corpo.dados;
+  verdade(/^[0-9a-f-]{36}$/.test(caso_id), "id do caso");
+  igual(fotos.length, 3);
+  for (const f of fotos) {
+    igual(f.caminho, `casos-site/${caso_id}/${f.foto_id}.jpg`);
+    igual(f.url, `https://envio/${f.caminho}?token=t`);
+  }
+  igual(new Set(fotos.map((f: any) => f.foto_id)).size, 3);
+  igual(chamadas, [{
+    funcao: "painel_autorizar",
+    args: { p_usuario: USUARIO, p_sessao: SESSAO, p_acao: "caso_envio", p_paciente: null },
+  }]);
+});
+
+Deno.test("casos: caso_envio recusa poucas, muitas ou grandes demais, e sem login", async () => {
+  const { pedir, chamadas, comLogin } = await montar();
+  const p = (tamanhos: unknown) => pedir({ acao: "caso_envio", parametros: { tamanhos } }, comLogin());
+  igual((await p([1000])).status, 400);
+  igual((await p(Array(9).fill(1000))).status, 400);
+  igual((await p([1000, 6 * 1024 * 1024])).status, 400);
+  igual((await p([1000, 0])).status, 400);
+  igual((await p("muitas")).status, 400);
+  igual((await pedir({ acao: "caso_envio", parametros: { tamanhos: [1, 2] } })).status, 401);
+  igual(chamadas.length, 0);
+});
+
+Deno.test("casos: gravar confere cada foto no Storage e usa o tamanho real", async () => {
+  const { pedir, chamadas, comLogin } = await montar({
+    dados: { status: "ok" },
+    arquivo: { tamanho: 412_345, tipo: "image/jpeg" },
+  });
+  const dados = {
+    caso_id: CASO,
+    paciente_id: PACIENTE,
+    titulo: "Implante unitário",
+    autorizacao: true,
+    fotos: [
+      { foto_id: FOTO_A, caminho: `casos-site/${CASO}/${FOTO_A}.jpg`, tipo: "antes", tamanho_bytes: 1 },
+      { foto_id: FOTO_B, caminho: `casos-site/${CASO}/${FOTO_B}.jpg`, tipo: "depois" },
+    ],
+  };
+  const r = await pedir({ acao: "gravar", parametros: { tipo: "caso_site", dados } }, comLogin());
+  igual(r.status, 200);
+  igual(chamadas[0].funcao, "painel_gravar");
+  igual(chamadas[0].args.p_acao, "caso_site");
+  igual(chamadas[0].args.p_dados.fotos.map((f: any) => f.tamanho_bytes), [412_345, 412_345]);
+});
+
+Deno.test("casos: foto que não chegou, de outro caso ou que não é JPEG não grava", async () => {
+  const foto = (caso: string, id: string) => ({ foto_id: id, caminho: `casos-site/${caso}/${id}.jpg`, tipo: "antes" });
+  const dados = (fotos: unknown[]) => ({ caso_id: CASO, paciente_id: PACIENTE, titulo: "Caso", fotos });
+  const casos: [Record<string, unknown>, unknown[]][] = [
+    [{ arquivo: null }, [foto(CASO, FOTO_A), foto(CASO, FOTO_B)]],
+    [{ arquivo: { tamanho: 1000, tipo: "image/png" } }, [foto(CASO, FOTO_A), foto(CASO, FOTO_B)]],
+    [{ arquivo: { tamanho: 6 * 1024 * 1024, tipo: "image/jpeg" } }, [foto(CASO, FOTO_A), foto(CASO, FOTO_B)]],
+    [{}, [foto(PACIENTE, FOTO_A), foto(CASO, FOTO_B)]],
+    [{}, [{ ...foto(CASO, FOTO_A), foto_id: FOTO_B }, foto(CASO, FOTO_B)]],
+    [{}, [{ ...foto(CASO, FOTO_A), caminho: `anexos/${PACIENTE}/${FOTO_A}.jpg` }, foto(CASO, FOTO_B)]],
+    [{}, [foto(CASO, FOTO_A)]],
+  ];
+  for (const [op, fotos] of casos) {
+    const { pedir, chamadas, comLogin } = await montar(op as any);
+    const r = await pedir({ acao: "gravar", parametros: { tipo: "caso_site", dados: dados(fotos) } }, comLogin());
+    igual(r.status, 400, JSON.stringify(op));
+    igual(chamadas.filter((c) => c.funcao === "painel_gravar").length, 0);
+  }
+});
+
+Deno.test("casos: publicar e tirar do site vão direto para painel_gravar", async () => {
+  const { pedir, chamadas, comLogin } = await montar({ dados: { status: "ok" } });
+  for (const tipo of ["publicar_caso", "retirar_caso"]) {
+    const r = await pedir({ acao: "gravar", parametros: { tipo, dados: { caso_id: CASO } } }, comLogin());
+    igual(r.status, 200);
+  }
+  igual(chamadas.map((c) => c.args.p_acao), ["publicar_caso", "retirar_caso"]);
+});
+
+Deno.test("casos: a lista do site do consultório sai com links temporários das fotos", async () => {
+  const { pedir, chamadas, comLogin } = await montar({
+    dados: { casos: [{ id: CASO, fotos: [{ tipo: "antes", arquivo: `casos-site/${CASO}/${FOTO_A}.jpg` }] }] },
+  });
+  const r = await pedir({ acao: "casos_site" }, comLogin());
+  igual(r.status, 200);
+  igual(r.corpo.dados.casos[0].fotos[0].link, `https://assinado/casos-site/${CASO}/${FOTO_A}.jpg`);
+  igual(chamadas.map((c) => c.funcao), ["painel_autorizar", "painel"]);
+  igual(chamadas[1].args.p_acao, "casos_site");
+});

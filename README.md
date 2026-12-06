@@ -123,6 +123,34 @@ PDF, sobe para o caminho que o banco escolhe (`painel_orcamento_caminho`) e
 registra em `documentos` com `gerado_por = 'site'`, tamanho e SHA-256. Ela pode
 baixar o PDF ou mandar pelo compartilhar do iPhone (WhatsApp, e-mail).
 
+**Casos do site (antes e depois).** Em Mais > Casos do site ela monta e
+publica sozinha os casos da página de casos do site público
+(andressafiorenzano.com.br/casos), que só aparece lá quando houver o
+primeiro caso. "+ Novo caso": paciente (só interno, para ligar a autorização
+à ficha), título, procedimento, descrição, fotos de antes (diagnóstico) e de
+depois (resultado final), até 8. No próprio aparelho cada foto é girada pela
+câmera, reduzida para 1600 px no lado maior, ganha "Dra. ... · CRO-SP ..."
+no canto (o guia do CRO-SP pede nome e CRO na imagem) e é regravada em JPEG,
+o que tira a localização e os dados da câmera (`app/casos/`). A ação
+`caso_envio` dá o id do caso e um link de envio por foto para
+`documentos/casos-site/<caso>/<foto>.jpg`; o navegador manda as fotos e grava
+com `gravar` tipo `caso_site`, e a API confere cada foto no Storage antes. As
+regras ficam em `mcp_salvar_caso_site` (Res. CFO 196/2019): autorização de
+uso de imagem assinada confirmada (e do rosto, se aparecer), pelo menos uma
+foto de antes e uma de depois, só esses dois tipos, sem o nome ou o apelido
+do paciente no texto, sem preço, desconto, parcelas ou promoção. Tabelas
+`casos_site`, `casos_site_fotos` e `casos_site_situacoes`, só inclusão:
+"Tirar do site" (`retirar_caso`) é um registro novo, e com "o paciente
+retirou a autorização" o caso não volta mais (`publicar_caso` recusa).
+
+**Página pública dos casos.** A Edge Function `casos` (sem JWT, só leitura,
+CORS aberto) é o que o site público lê: `GET /functions/v1/casos` devolve
+`{"casos": [{id, titulo, procedimento, descricao, publicado_em, fotos: [{url,
+tipo, legenda, largura, altura}]}]}` só dos publicados, com links das fotos
+válidos por 12 h, e `GET /functions/v1/casos?total=1` devolve `{"total": n}`
+sem assinar nada. Paciente, autorização e o caminho no Storage nunca saem. A
+resposta fica 5 minutos em cache (`casos_site_publicos`, `casos_site_total`).
+
 **Login.** Conta do Supabase Auth com e-mail, senha e código TOTP (app Senhas
 do iPhone). A conta só nasce, ou troca de senha, pelo convite que o Claude gera
 com `acesso_ipad` (link `#acesso=...`, uma vez só, 7 dias; o hash fica em
@@ -148,9 +176,9 @@ token) devolve `public.painel(acao, parametros)` e, na ação `gravar`, chama
 `painel_gravar`, que usa as mesmas funções do conector
 (`mcp_registrar_pagamento`, `mcp_registrar_despesa`,
 `mcp_movimentar_estoque`, `mcp_registrar_anexo`, `mcp_montar_orcamento`,
-`mcp_registrar_documento`) com as mesmas validações. A solicitação fica marcada
-como vinda do site (`solicitacoes.cliente = 'site'`) e aparece em Atividade
-como "pelo site". Só os campos listados em `painel_campos` passam. Estornos
+`mcp_registrar_documento`, `mcp_salvar_caso_site`) com as mesmas validações.
+A solicitação fica marcada como vinda do site
+(`solicitacoes.cliente = 'site'`) e aparece em Atividade como "pelo site". Só os campos listados em `painel_campos` passam. Estornos
 são registros novos, nada se apaga. `LANCAR_PELO_SITE` em `app/config.js`
 desliga os botões de lançar sem mexer no banco.
 
@@ -220,7 +248,9 @@ supabase/
   functions/painel/  API do site (leituras, lançamentos e convite)
   functions/calendario/  agenda em iCal para o app Calendário
   functions/ficha/   API pública da ficha online (abrir e enviar)
+  functions/casos/   API pública dos casos de antes e depois do site
 app/                 site do consultório (PWA estática, sem build)
+app/casos/           tela "Casos do site" (fotos, assinatura e envio)
 app/ficha/           página da ficha online que o paciente abre
 scripts/             gerador do SQL dos catálogos; pacote/ monta e carrega o conector publicado
 tests/               testes do servidor MCP e dos catálogos (sem banco)
@@ -246,9 +276,9 @@ supabase functions deploy mcp --no-verify-jwt
 Pela API/MCP do Supabase, mande `import_map_path: "deno.json"` junto com todos
 os arquivos da pasta (menos `deno.lock`): sem isso o deploy reaproveita o
 caminho da versão anterior e falha. `supabase functions deploy painel
---no-verify-jwt` publica a API do site; `calendario` e `ficha` vão do mesmo
-jeito (as duas sem JWT: a primeira confere o código da URL, a segunda o código
-da ficha).
+--no-verify-jwt` publica a API do site; `calendario`, `ficha` e `casos` vão do
+mesmo jeito (as três sem JWT: a primeira confere o código da URL, a segunda o
+código da ficha e a terceira é pública e só mostra o que ela publicou).
 
 **Como está publicado hoje.** O servidor completo ficou grande demais para um
 envio só pela API, e o publicador do Supabase não importa código de

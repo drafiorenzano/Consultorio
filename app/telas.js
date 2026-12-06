@@ -461,6 +461,7 @@ const FERRAMENTAS = {
   registrar_pagamento: "Pagamento",
   reservar_sala: "Reserva de sala",
   salvar_campanha: "Campanha",
+  salvar_caso_site: "Caso do site",
   salvar_material: "Cadastro de material",
   salvar_procedimento: "Procedimento",
   ver_agenda: "Consultou agenda",

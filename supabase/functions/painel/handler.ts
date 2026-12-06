@@ -17,6 +17,11 @@
 //   "orcamento" monta pela mesma função do conector (mcp_montar_orcamento) e
 //   tipo "orcamento_pdf" recebe o PDF que o navegador desenhou: a API confere
 //   que é PDF, guarda no Storage no caminho que o banco escolhe e registra.
+// - Casos do site (antes e depois): "caso_envio" devolve um id de caso e um
+//   link de envio por foto (pasta casos-site/<caso>/); o navegador manda as
+//   fotos (JPEG já reduzido e com nome e CRO) e grava com "gravar" tipo
+//   "caso_site". A API confere cada foto no Storage antes de gravar.
+//   "publicar_caso" e "retirar_caso" mudam o que aparece no site público.
 // - Convite: "x-acesso: <código>" do link que o Claude gera (acesso_ipad).
 //   "convite" diz para qual e-mail ele vale; "criar_conta" gasta o convite e
 //   cria a conta (ou troca a senha e apaga o segundo fator antigo).
@@ -57,6 +62,7 @@ export const ACOES = new Set([
   "precos",
   "atividade",
   "configuracoes",
+  "casos_site",
 ]);
 const ACOES_CONVITE = new Set(["convite", "criar_conta"]);
 export const LANCAMENTOS = new Set([
@@ -69,6 +75,9 @@ export const LANCAMENTOS = new Set([
   "retirar_anexo",
   "orcamento",
   "orcamento_pdf",
+  "caso_site",
+  "publicar_caso",
+  "retirar_caso",
 ]);
 /** Arquivos aceitos na ficha: tipo -> extensão. Até 20 MB (o limite do bucket). */
 export const TIPOS_ANEXO: Record<string, string> = {
@@ -79,6 +88,9 @@ export const TIPOS_ANEXO: Record<string, string> = {
 export const LIMITE_ANEXO = 20 * 1024 * 1024;
 /** PDF do orçamento desenhado no navegador (o normal fica perto de 150 KB). */
 export const LIMITE_PDF_ORCAMENTO = 8 * 1024 * 1024;
+/** Fotos de um caso do site: de 2 a 8, JPEG de até 5 MB (o normal fica perto de 400 KB). */
+export const FOTOS_CASO = { minimo: 2, maximo: 8 };
+export const LIMITE_FOTO_CASO = 5 * 1024 * 1024;
 const LIMITE_LINKS = 400;
 
 const CORS = {
@@ -129,6 +141,32 @@ export function problemaNaSenha(senha: unknown): string | null {
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const CAMINHO_ANEXO = /^anexos\/([0-9a-f-]{36})\/([0-9a-f-]{36})\.(pdf|jpg|png)$/;
+const CAMINHO_FOTO_CASO = /^casos-site\/([0-9a-f-]{36})\/([0-9a-f-]{36})\.jpg$/;
+
+/** Confere no Storage cada foto do caso e completa o tamanho real. */
+async function prepararCaso(dados: Record<string, unknown>, deps: DependenciasPainel) {
+  const caso = typeof dados.caso_id === "string" && UUID.test(dados.caso_id) ? dados.caso_id.toLowerCase() : "";
+  if (!caso) throw new Error("Caso inválido.");
+  const fotos = Array.isArray(dados.fotos) ? dados.fotos : [];
+  if (fotos.length < FOTOS_CASO.minimo) throw new Error("Escolha pelo menos uma foto de antes e uma de depois.");
+  if (fotos.length > FOTOS_CASO.maximo) throw new Error(`No máximo ${FOTOS_CASO.maximo} fotos por caso.`);
+  if (!deps.infoArquivo) throw new Error("Envio de arquivos indisponível.");
+  const conferidas = [];
+  for (const [i, bruta] of fotos.entries()) {
+    const f = (bruta && typeof bruta === "object" ? bruta : {}) as Record<string, unknown>;
+    const caminho = typeof f.caminho === "string" ? f.caminho : "";
+    const m = caminho.match(CAMINHO_FOTO_CASO);
+    if (!m || m[1] !== caso || m[2] !== String(f.foto_id ?? "").toLowerCase()) {
+      throw new Error(`A foto ${i + 1} não é deste caso. Comece o caso de novo.`);
+    }
+    const info = await deps.infoArquivo(caminho);
+    if (!info) throw new Error(`A foto ${i + 1} não chegou. Tente enviar de novo.`);
+    if (info.tipo !== "image/jpeg") throw new Error(`A foto ${i + 1} não é JPEG.`);
+    if (!(info.tamanho > 0) || info.tamanho > LIMITE_FOTO_CASO) throw new Error(`A foto ${i + 1} passa de 5 MB.`);
+    conferidas.push({ ...f, tamanho_bytes: info.tamanho });
+  }
+  return { ...dados, caso_id: caso, fotos: conferidas };
+}
 
 /** Confere no Storage o arquivo do anexo e completa tamanho e tipo reais. */
 async function prepararAnexo(dados: Record<string, unknown>, deps: DependenciasPainel) {
@@ -287,7 +325,8 @@ export function criarHandlerPainel(deps: DependenciasPainel) {
       if (ACOES_CONVITE.has(acao)) return await convite(acao, req.headers.get("x-acesso") ?? "", parametros, deps);
       const gravar = acao === "gravar";
       const envio = acao === "anexo_envio";
-      if (!ACOES.has(acao) && !gravar && !envio) return json({ erro: "Ação desconhecida." }, 400);
+      const envioCaso = acao === "caso_envio";
+      if (!ACOES.has(acao) && !gravar && !envio && !envioCaso) return json({ erro: "Ação desconhecida." }, 400);
       const tipo = typeof parametros.tipo === "string" ? parametros.tipo : "";
       const lancamento = parametros.dados && typeof parametros.dados === "object" && !Array.isArray(parametros.dados)
         ? parametros.dados
@@ -309,7 +348,11 @@ export function criarHandlerPainel(deps: DependenciasPainel) {
           if (r?.status === "sessao_expirada") return json(sair, 401);
           return json({ dados: r });
         }
-        const dados = tipo === "anexo" ? await prepararAnexo(lancamento as Record<string, unknown>, deps) : lancamento;
+        const dados = tipo === "anexo"
+          ? await prepararAnexo(lancamento as Record<string, unknown>, deps)
+          : tipo === "caso_site"
+          ? await prepararCaso(lancamento as Record<string, unknown>, deps)
+          : lancamento;
         const r = await deps.rpc("painel_gravar", {
           p_usuario: usuario.id,
           p_sessao: sessao,
@@ -341,6 +384,32 @@ export function criarHandlerPainel(deps: DependenciasPainel) {
         const id = crypto.randomUUID();
         const caminho = `anexos/${pac}/${id}.${ext}`;
         return json({ dados: { anexo_id: id, caminho, url: await deps.envio(caminho) } });
+      }
+      if (envioCaso) {
+        // um caso novo: id do caso e um link de envio (uma vez) para cada foto
+        const tamanhos = Array.isArray(parametros.tamanhos) ? parametros.tamanhos.map(Number) : [];
+        if (tamanhos.length < FOTOS_CASO.minimo || tamanhos.length > FOTOS_CASO.maximo) {
+          return json({ erro: `Escolha de ${FOTOS_CASO.minimo} a ${FOTOS_CASO.maximo} fotos.` }, 400);
+        }
+        if (tamanhos.some((t) => !(t > 0) || t > LIMITE_FOTO_CASO)) {
+          return json({ erro: "Uma das fotos passa de 5 MB." }, 400);
+        }
+        if (!deps.envio) return json({ erro: "Envio de arquivos indisponível." }, 404);
+        const ok = await deps.rpc("painel_autorizar", {
+          p_usuario: usuario.id,
+          p_sessao: sessao,
+          p_acao: "caso_envio",
+          p_paciente: null,
+        });
+        if (ok !== true) return json(sair, 401);
+        const caso = crypto.randomUUID();
+        const fotos = [];
+        for (const _ of tamanhos) {
+          const id = crypto.randomUUID();
+          const caminho = `casos-site/${caso}/${id}.jpg`;
+          fotos.push({ foto_id: id, caminho, url: await deps.envio(caminho) });
+        }
+        return json({ dados: { caso_id: caso, fotos } });
       }
       const idPaciente = acao === "paciente"
         ? parametros.id

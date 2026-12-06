@@ -24,7 +24,7 @@ const tamanhoLegivel = (b) =>
   !b ? "" : b < 1024 * 1024 ? `${Math.max(1, Math.round(b / 1024))} KB` : `${(b / 1024 / 1024).toFixed(1)} MB`;
 
 /** Abre a imagem respeitando a rotação da foto do celular. */
-async function abrirImagem(arquivo) {
+export async function abrirImagem(arquivo) {
   try {
     return await createImageBitmap(arquivo, { imageOrientation: "from-image" });
   } catch (_) {
@@ -61,7 +61,7 @@ export async function prepararArquivo(arquivo) {
 }
 
 /** Manda o arquivo pelo link de envio (igual ao que a biblioteca do Supabase faz). */
-async function subir(url, arquivo) {
+export async function subir(url, arquivo) {
   const corpo = new FormData();
   corpo.append("cacheControl", "3600");
   corpo.append("", arquivo);
