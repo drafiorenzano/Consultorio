@@ -19,16 +19,16 @@
 
 // ── paleta (mesma do site; as opacidades já vêm resolvidas) ──────
 const COR = {
-  ink: "#2c4a3e",
-  inkSoft: "#3d5e51",
-  warm: "#f0ede6",
-  sand: "#d4c5a9",
+  ink: "#3b5944",
+  inkSoft: "#4f725a",
+  warm: "#f0efeb",
+  sand: "#c3d5c9",
   texto: "#1f2a24",
-  muted: "#6b7570",
-  linhaSuave: "#eaedec", // ink a 10% sobre branco
-  croSobreInk: "#c8ccc4", // warm a 80% sobre ink
-  contatoSobreInk: "#d3d5cd", // warm a 85% sobre ink
-  bordaSobreInk: "#63776d", // warm a 28% sobre ink
+  muted: "#5f6863",
+  linhaSuave: "#ebeeec", // ink a 10% sobre branco
+  croSobreInk: "#ccd1ca", // warm a 80% sobre ink
+  contatoSobreInk: "#d5d8d2", // warm a 85% sobre ink
+  bordaSobreInk: "#6e8373", // warm a 28% sobre ink
 };
 
 // ── folha ────────────────────────────────────────────────────────
