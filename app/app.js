@@ -70,6 +70,8 @@ const TELAS = {
   precos: telaPrecos,
   atividade: telaAtividade,
   ajustes: telaAjustes,
+  // a tela de casos só é baixada quando ela abre
+  casos: async (sub) => (await import("./casos/tela.js")).telaCasos(sub),
 };
 const NOMES = {
   hoje: "Hoje",
@@ -83,6 +85,7 @@ const NOMES = {
   precos: "Preços",
   atividade: "Atividade",
   ajustes: "Ajustes",
+  casos: "Casos do site",
 };
 
 /** Abre a tela do endereço atual (#/secao/...), conferindo o login antes. */

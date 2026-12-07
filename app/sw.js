@@ -1,6 +1,6 @@
 // Guarda só a "casca" do app (HTML, CSS, JS, ícones) para abrir rápido.
 // Os dados dos pacientes nunca são guardados aqui: vêm sempre da API.
-const VERSAO = "consultorio-v5";
+const VERSAO = "consultorio-v6";
 const CASCA = [
   "./",
   "index.html",
@@ -24,6 +24,8 @@ const CASCA = [
   "orcamento/jspdf.umd.min.js",
   "orcamento/pdf.js",
   "orcamento/tela.js",
+  "casos/regras.js",
+  "casos/tela.js",
   "icone.svg",
   "manifest.webmanifest",
 ];
